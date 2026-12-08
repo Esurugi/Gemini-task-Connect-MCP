@@ -7,7 +7,7 @@
 作業完了時点で、以下の状態が満たされていること：
 1. **必須コアの構築・稼働**：公開 HTTPS ゲートウェイ（Cloudflare Workers または自己ホスト）、本リポジトリの Node.js ローカルクライアント（`@gemini-mcp/client`）、OS ネイティブの常駐デーモン、および Gemini Web のカスタム MCP 登録が完了し、Web 版 Gemini からローカルへの安全な参照・隔離書き込み・完了通知が動作する。
 2. **Fail-Closed の物理境界**：汎用シェル実行（`run_command`, `start_background_command`, `reject_command`, `kill_command`）および `delete_file` がサーバー・クライアント双方で無効化されていることをテストで確認し、許可された読み取りルート（`readOnlyRoots`・空時は Fail-Closed）と隔離された書き込みルート（`writableRoots`・空時は Fail-Closed）が物理的に分離され、クライアント自身の状態ディレクトリ（`~/.gemini-mcp`）や秘密ファイル（`.env*`, `.dev.vars*`, `.npmrc`, 鍵類等）、保護領域（`package.json`・lockfile・`--protected-files` 含む）へのアクセス・ダングリング symlink や NTFS ADS による経路脱出が確実に拒否される。
-3. **環境適応型の任意拡張（希望時のみ）**：ユーザーの要望と実行環境の能力（ブラウザ操作手段の有無等）に合致する場合のみ、完了シグナルの 0 トークン監視、ブラウザ自動投入、または一時隔離 worktree リースが組み込まれ、疎通・境界テストも通過している。
+3. **完全ホワイト運用と任意拡張（希望時のみ）**：Web 版 Gemini の公式「カスタム MCP サーバー接続」と人間による手動プロンプト投入・手動承認を前提とし（ブラウザ UI の自動操作・自動クリック・認証回避は一切行わない）、ユーザーの要望に合致する場合のみ、完了シグナルの 0 トークン監視または一時隔離 worktree リースが組み込まれ、疎通・境界テストも通過している。
 </outcome>
 
 <deferral_and_discovery_policy>
@@ -15,16 +15,16 @@
 
 1. **自分で調査して把握する項目**
    - 実行中の OS（Windows / macOS / Linux［WSL2 やコンテナ環境か否か含む］）およびシェル環境（Windows で PowerShell `ExecutionPolicy` が `Restricted` か否か、および管理者権限の有無を含む）
-   - Node.js（`>=22.12.0` 必須・LTS 推奨）、Git、Docker、Wrangler CLI、またはブラウザ操作手段（Playwright MCP・ブラウザ操作 CLI 等）の有無
+   - Node.js（`>=22.12.0` 必須・LTS 推奨）、Git、Docker、Wrangler CLI の有無
 2. **ユーザーに確認・選択してもらう項目**
    - **ゲートウェイの配置先**：Cloudflare Workers（無料枠あり・要アカウント）か、VPS/Docker 上の自己ホスト（`workerd` + HTTPS リバースプロキシ必須）か。自己ホストを選んだ場合は、配備場所（ローカル Docker＋公開トンネル vs リモート VPS）、公開 HTTPS ドメイン（有効な HTTPS/WSS 終端が必須）、TLS 終端／リバースプロキシ（Caddy/Nginx 等）の担当範囲も確認する。
    - **ディレクトリ境界**：読み取りを許可するルート（`readOnlyRoots`）、書き込みを許可する専用の隔離ディレクトリ（`writableRoots` — 読み取りルート本体や `~/.gemini-mcp` とは必ず分離する）、および追加で書き込み保護したいファイル名（`--protected-files` — 既定の `soul.md`, `memory.md`, `.gitmodules`, `package.json`, lockfile 類, `.npmrc` 等に加えて保護したい場合）。
-   - **任意拡張の導入可否**：必須コアに加えて、後述の「任意拡張（完了シグナル監視／ブラウザ自動投入／一時隔離 worktree リース）」のうちどれを導入するか。
+   - **任意拡張の導入可否**：必須コアに加えて、後述の「任意拡張（拡張 A：完了シグナル監視／拡張 B：一時隔離 worktree リースとプリセット固定実行）」のうちどれを導入するか。
    - （補足事項として案内）利用するリポジトリ `https://github.com/Esurugi/Gemini-task-Connect-MCP` は GPL-3.0-only ライセンスであり、個人・社内ローカル環境での利用には再配布義務は生じないが、改変版を外部へ公開・再配布する場合は GPL-3.0 のソース開示義務が適用される。
 3. **人間による手動実施と待機チェックポイント（自動回避・未検証完了の禁止）**
-   - Cloudflare ログイン（`wrangler login`）、シークレット投入（`wrangler secret put` または `.dev.vars` 編集）、同一の `CLIENT_TOKEN` を使った初期設定保存（`--save-only`）、公開ドメインの TLS 設定、および Gemini Web（`gemini.google.com`）への Google サインイン・カスタム MCP 登録・OAuth 同意画面の承認（さらに自動投入を入れない場合は E2E テストプロンプト送信）は、ユーザー本人にローカル端末／ブラウザで実施を依頼する。
+   - Cloudflare ログイン（`wrangler login`）、シークレット投入（`wrangler secret put` または `.dev.vars` 編集）、同一の `CLIENT_TOKEN` を使った初期設定保存（`--save-only`）、公開ドメインの TLS 設定、および Gemini Web（`gemini.google.com`）への Google サインイン・カスタム MCP 登録・OAuth 同意画面の承認・E2E テストプロンプト送信は、ユーザー本人にローカル端末／ブラウザで実施を依頼する。
    - ユーザー操作を要するステップでは、必要な URL・ID・そのまま実行できるコマンドテンプレートやテストプロンプトを提示して**一時停止し、ユーザーからの完了報告を待つ（この時点では作業完了を宣言しない）**。報告後にローカルログ・完了ファイル・疎通結果を実地確認して初めて完了とする。
-   - ログイン壁・認証要求・CAPTCHA / anti-bot ゲートを回避・突破するスクリプトやワークアラウンドは、いかなる場合も実装・実行しない。
+   - Web 版 Gemini のブラウザ UI を自動操作・自動入力・自動クリックするスクリプトや、ログイン壁・認証要求・CAPTCHA / anti-bot ゲートを回避・突破するスクリプト・ワークアラウンドは、いかなる場合も実装・実行しない（プロンプト投入・送信・実行承認は必ず人間が手動で行う）。
 4. **秘密情報の保護**
    - `ADMIN_PASSWORD`、`CLIENT_TOKEN`、`SESSION_SECRET`、発行された `gatewayToken`、任意の Webhook URL、Cookie 等の秘密値は、チャット出力・ソースコード・リポジトリ内ファイルへ平文出力やハードコードしない。チャット経由でユーザーから秘密値を受け取ることも避け、シークレット投入と `--save-only` はユーザー自身のターミナルで実行してもらう。
    - `daemon.log` や `config.json` を確認する際も、ファイル全文を読み出して LLM 出力やチャットへ秘密値が露出しないよう、必要フィールドの存在有無や非機密値（`mcpUrl` や `Boolean(cfg.gatewayToken)` 等）だけを抽出して確認する。
@@ -57,7 +57,7 @@
    - **自己ホスト（VPS / Docker）の場合**：ユーザーに `.dev.vars.example` をコピーした `.dev.vars` へ上記 3 シークレットを設定してもらい（秘密値はチャットへ貼らせない）、Durable Objects のローカル SQLite 状態が再起動で消えないよう永続化ディレクトリ（`--persist-to` や Docker ボリュームマウント）を確保した上で `workerd`（`npm run start:server` 等）を起動する。前段の Caddy / Nginx 等で TLS 終端・WebSocket Upgrade・`X-Forwarded-Proto` / `X-Forwarded-Host` 転送を設定し、公開 `https://` Origin で到達できることを確認する。
 
 2. **初期クライアント設定保存（`--save-only`・ユーザー実行チェックポイント）**
-   - チャットへ `CLIENT_TOKEN` を露出させないため、ビルド済みクライアント（`node packages/client/dist/gemini-mcp.cjs`）の実行コマンドテンプレート（`--url`・`--token "<CLIENT_TOKEN>"`・`--name`・`--ro-roots`・`--rw-roots`・必要に応じて `--protected-files` / `--webhook-url` / 拡張 C 選択時は `--enable-fixed-jobs`・**`--save-only`** 付き）をユーザーへ提示し、手順 1 で設定した同一の `CLIENT_TOKEN` を入れてユーザー自身のローカル端末で実行してもらったうえで**一時停止**する（即時終了して `~/.gemini-mcp/config.json` へ保存される）。
+   - チャットへ `CLIENT_TOKEN` を露出させないため、ビルド済みクライアント（`node packages/client/dist/gemini-mcp.cjs`）の実行コマンドテンプレート（`--url`・`--token "<CLIENT_TOKEN>"`・`--name`・`--ro-roots`・`--rw-roots`・必要に応じて `--protected-files` / `--webhook-url` / 拡張 B 選択時は `--enable-fixed-jobs`・**`--save-only`** 付き）をユーザーへ提示し、手順 1 で設定した同一の `CLIENT_TOKEN` を入れてユーザー自身のローカル端末で実行してもらったうえで**一時停止**する（即時終了して `~/.gemini-mcp/config.json` へ保存される）。
    - **シェル上の注意**：PowerShell 等では `<TOKEN>` のような山括弧をクォートなしで貼るとリダイレクト構文エラーになるため、ユーザーへ案内するコマンド例は必ず `"..."` で囲む。パス中の `~` はクライアント側で自動展開される。
    - ユーザー実行完了後、設定ファイル（既定 `~/.gemini-mcp/config.json`）が存在し、POSIX で `0600` 権限、Windows で現ユーザーのみアクセス可能であることを（秘密値を出力せずに）確認する。
 
@@ -72,7 +72,7 @@
    - ユーザーに `https://gemini.google.com` を開き、カスタム MCP 接続メニュー（**Connect to MCP server**）から発行済み `MCP Server URL`（`https://<gateway>/mcp/<deviceId>`）および必要な場合は OAuth Client ID（`<deviceId>`） / Client Secret（`~/.gemini-mcp/config.json` または WebUI Overview から取得する `gatewayToken` — 実値はチャットに転記せず取得場所のみ案内）を入力し、OAuth 認可画面でアクセス承認を依頼して**一時停止**する。ユーザーから登録完了の報告を受けた後に次へ進む。
 
 ## 3. E2E 疎通・境界検証（必須コア完了ゲート）
-Gemini Web（**Task モード**推奨。無料プラン等で Task / SubAgents ボタンが表示されない環境では通常の **Chat モード**単体で 1・2・4 の境界テストを実施するフォールバックに切り替える。入力欄で `@<登録したMCPコネクタ名>` をメンションチップ化した上で送信）から以下の 4 項目を実行し、実機動作を確認する（自動投入を導入しない場合は、ユーザーへそのまま貼れるテストプロンプトを提示して一時停止し、実行後にローカル側のログと完了シグナルファイルを確認する）。なお、任意拡張 C（`--enable-fixed-jobs`）を有効化していない場合は、`tools/list` に `start_fixed_job` / `get_fixed_job_output` が表示されていてもテストプロンプトから呼び出さないよう明記すること：
+Gemini Web（**Task モード**推奨。無料プラン等で Task / SubAgents ボタンが表示されない環境では通常の **Chat モード**単体で 1・2・4 の境界テストを実施するフォールバックに切り替える。入力欄で `@<登録したMCPコネクタ名>` をメンションチップ化した上で送信）から以下の 4 項目を実行し、実機動作を確認する（ユーザーへそのまま貼れるテストプロンプトを提示して一時停止し、手動送信してもらった後にローカル側のログと完了シグナルファイルを確認する）。なお、任意拡張 B（`--enable-fixed-jobs`）を有効化していない場合は、`tools/list` に `start_fixed_job` / `get_fixed_job_output` が表示されていてもテストプロンプトから呼び出さないよう明記すること：
 1. **読み取り許可 & 秘密ファイル遮断**：`readOnlyRoots` 配下のファイル読み取りおよび `git_readonly`（`status` / `diff`）が成功し、`.env` や `~/.gemini-mcp/config.json` が遮断エラーで拒否されること。
 2. **隔離書き込み & 保護領域拒否**：`writableRoots` 配下へテストファイルを新規作成・編集でき、`readOnlyRoots` 配下および `writableRoots` 内の `.git/config`・`package.json` 等（`--protected-files` 指定ファイル含む）への書き込みが拒否されること。
 3. **SubAgents 並列実行の確認（親プロキシ型の重要制約・Task モード利用時）**：
@@ -82,19 +82,13 @@ Gemini Web（**Task モード**推奨。無料プラン等で Task / SubAgents �
 </required_core>
 
 <optional_extensions>
-以下は、ユーザーが必要と認めた場合のみ選択して追加する任意拡張である（リポジトリ内の `examples/` や `scripts/` に該当スクリプトが同梱されている場合はまずそれを活用し、無ければ環境に合わせて新規作成する）。対象外の環境では実装しない。
+以下は、ユーザーが必要と認めた場合のみ選択して追加する任意拡張である（いずれも Web 版 Gemini のブラウザ UI 自動操作は含まない。対象外の環境や未選択時は実装しない）。
 
 - **拡張 A：ローカル完了シグナル 0 トークン監視スクリプト（`watch`）**
   - LLM のコンテキストや API トークンを消費せず完了を待つため、`<job_id>.done.json` をポーリング監視する軽量 CLI スクリプト（`--job-id`, `--issued-after`, `--timeout-ms`、終了コード契約：`0=succeeded / 1=failed / 2=引数・境界不正 / 4=timeout`）を用意する。
   - 古い残留シグナルの誤検知を防ぐため、`jobId` と発行時刻（`completedAt >= issuedAfter`）を検証し、検出時に `<job_id>.done.consumed.<ts>.json` へ原子的リネームして結果を JSON 出力する。
 
-- **拡張 B：Gemini Web へのブラウザ自動投入（環境適応フォールバック）**
-  - 利用可能なブラウザ操作手段の形態に応じて構築方法を選び、手段がない環境では自動構築を見送って手動投入手順を提供する：
-    - **(a) ブラウザ操作 MCP をエージェント自身が対話内から呼べる場合**：ローカルスクリプトではなく、エージェント自身が守るべき操作手順／スキルとして整備する。
-    - **(b) ブラウザ操作 CLI や独立スクリプトを構築する場合**：サインイン済みセッションを引き継げる専用永続プロファイルまたは既存ブラウザ接続を用い、自動ログイン・CAPTCHA 回避は組まない（外部 Orca 環境向け参考実装は `examples/orca/send-gemini-task.mjs` にある）。
-  - 実機ガード（`accounts.google.com` や CAPTCHA 検出時即停止、`@<コネクタ名>` 同一行配置＋チップ生成検証＋オートコンプリート挿入フォールバック、会話混線防止の新規チャット遷移、Task モード `aria-pressed` 検証）を必ず組み込む。
-
-- **拡張 C：一時隔離 worktree リースとプリセット固定実行**
+- **拡張 B：一時隔離 worktree リースとプリセット固定実行**
   - リポジトリ本体を書き換え不可に保ったままコード修正や限定テストを実行させたい場合のみ、本リポジトリ内蔵の `JobLease`（`~/.gemini-mcp/leases/<job_id>.json`）と `start_fixed_job` / `get_fixed_job_output` を有効化し、最小のリース発行・失効ラッパーを整備する（メインチェックアウト `.git` ディレクトリは決してリースしない）。後から有効化する場合は `--enable-fixed-jobs --save-only` で設定を更新し、常駐デーモンを再起動して反映させること。
 </optional_extensions>
 
@@ -102,6 +96,6 @@ Gemini Web（**Task モード**推奨。無料プラン等で Task / SubAgents �
 以下の手抜きや誤誘導に陥らず、常に実動作・安全境界・ユーザー環境適応を貫くこと：
 - **Go 版クライアントや無改修コードの使用禁止**：必ず本リポジトリ内の Node.js クライアント（`packages/client`）をビルド・テストして使用する。
 - **テスト確認の省略禁止**：`npm test -w @gemini-mcp/client` の全パス（許可・拒否双方）と E2E 疎通（実ログ・完了シグナル確認）を飛ばして完了宣言しない。
-- **未選択の任意拡張の強制禁止**：ユーザー環境に無いブラウザ操作ツールを捏造したり、コアのみを望むユーザーへ過剰な周辺スクリプトを押し付けたりしない。
+- **ブラウザ自動操作の実装禁止・未選択拡張の強制禁止**：Web 版 Gemini のブラウザ自動投入・自動クリック・認証回避スクリプトを作成・提案せず、コアのみを望むユーザーへ過剰な周辺スクリプトを押し付けない。
 - **一般論への逃避禁止**：手順の概説を返してユーザーに丸投げせず、あなた自身がリポジトリ取得・ビルド・テスト・（手動承認が必要な箇所を除き）常駐化まで手を動かして完遂する。
 </retreat_blocks>

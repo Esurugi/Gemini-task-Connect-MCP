@@ -18,6 +18,7 @@
 ### 30 秒快速了解
 
 - **Fail-Closed 三层物理隔离**：物理分离只读根目录（`--ro-roots`）、隔离可写根目录（`--rw-roots`）与保护文件（`--protected-files`），并在服务端与客户端双侧移除通用 Shell（`run_command` 等）和 `delete_file`。
+- **100% 基于官方功能的纯净设计**：严格依托 Gemini Web 官方的“连接 MCP 服务器（Connect to MCP server）”功能，以人工手动输入提示词、手动交互和手动批准为前提。不包含任何浏览器 UI 自动操作、自动点击或绕过认证的代码，完成通知统一通过官方 MCP 工具（`notify_task_done`）安全回传。
 - **Windows / macOS / Linux 原生常驻**：提供 Node.js `>=22.12.0` 单文件产物（`packages/client/dist/gemini-mcp.cjs`）及三大平台原生常驻脚本（任务计划程序 / `launchd` / `systemd --user`）。
 - **AI 代理一键引导配置**：内置配置提示词 [`docs/setup-prompt.md`](docs/setup-prompt.md)（日文），可直接交给本地 AI 编程代理按步骤完成环境检查、构建、安全测试、网关部署、常驻化与端到端边界验证。
 
@@ -35,7 +36,7 @@
 | **移除高危工具** | 在 Worker 与客户端双侧移除 `run_command`、`start_background_command`、`reject_command`、`kill_command` 与 `delete_file`（严格基于 `MCP_TOOLS` 白名单分发）。 |
 | **三层物理隔离** | 实现 `--ro-roots`、`--rw-roots`（未配置时 Fail-Closed）与 `--protected-files`，集成防悬空符号链接逃逸解析（`lstat`/`readlink`）、NTFS ADS / 末尾点空格 / 保留设备名 / 大小写不敏感环境 `.git/HEAD` 小写绕过（`head`）拦截、`~/.gemini-mcp` 自保护、敏感文件拦截及安全的 `git_readonly`（`--no-ext-diff --no-textconv`）。 |
 | **鉴权与配置加固** | 移除 Worker 固定回退签名密钥（`SESSION_SECRET` Fail-Closed），统一至根目录 `wrangler.jsonc`，支持部分配置合并保留与 `Gateway Pass` 日志掩码脱敏。 |
-| **常驻脚本与完成通知** | 新增 `notify_task_done` / `--webhook-url`（保留 `notify_orca_done` / `--orca-webhook-url` 兼容别名及 `redirect: "error"` 防 SSRF，外部集成示例见 [`examples/orca/README.md`](examples/orca/README.md)）、PID 锁、Windows / Linux / macOS 常驻脚本（`scripts/daemon/`）与 [`docs/setup-prompt.md`](docs/setup-prompt.md)。 |
+| **常驻脚本与完成通知** | 新增 `notify_task_done` / `--webhook-url`（保留 `notify_orca_done` / `--orca-webhook-url` 兼容别名及 `redirect: "error"` 防 SSRF）、PID 锁、Windows / Linux / macOS 常驻脚本（`scripts/daemon/`）与 [`docs/setup-prompt.md`](docs/setup-prompt.md)。 |
 | **受支持客户端** | 仅官方支持内置三层物理隔离的 **Node.js 客户端（`packages/client/dist/gemini-mcp.cjs`）**。上游遗留 Go 客户端（`packages/client-go`）已停止维护且不含物理隔离，不发布任何预编译二进制。 |
 
 ## 架构概览
@@ -196,6 +197,8 @@ node packages/client/dist/gemini-mcp.cjs init --url "https://your-gateway.exampl
 
 > **多设备提示**：每个 `/mcp/<deviceId>` 均暴露独立的 OAuth Issuer（`/oauth/d/<deviceId>`）。若客户端按域名缓存 OAuth 令牌（如 Gemini Web / App），可使用 **WebUI 管理员密码** 并勾选 **"Authorize all devices on this gateway"**，使单一 OAuth 令牌覆盖同网关下的全部设备（单设备 `<DEVICE_GATEWAY_TOKEN>` 仍严格隔离）。
 
+> **纯净运行前提（仅使用官方功能）**：本项目完全基于 Gemini Web 官方自定义 MCP 连接功能，提示词粘贴、发送与授权确认均由用户手动完成；仓库内不包含任何浏览器自动化或界面自动点击脚本。任务完成通知仅通过官方 MCP 工具 `notify_task_done` 写入本地信号文件或投递至已配置的 `--webhook-url`。
+
 ### Gemini CLI / 自定义请求头客户端
 
 ```json
@@ -226,7 +229,6 @@ node packages/client/dist/gemini-mcp.cjs init --url "https://your-gateway.exampl
 ```text
 .github/workflows/   三平台 CI 验证（Linux/Windows/macOS）与 Node.js 单文件发布流程
 docs/                AI 代理配置提示词（docs/setup-prompt.md）
-examples/orca/       外部 Orca 协调器可选集成示例与跨平台单元测试
 packages/
   shared/            共享 TypeScript 协议类型与 MCP 工具 Schema
   worker/            网关路由、MCP Streamable HTTP 处理、RelayHub & RegistryHub DO
@@ -249,7 +251,6 @@ npm ci
 npm run build
 npm run typecheck
 npm test -w @gemini-mcp/client
-node examples/orca/test-send-gemini-task.mjs
 ```
 
 ## 许可证

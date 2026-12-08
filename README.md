@@ -18,6 +18,7 @@
 ### 30 秒でわかる特徴
 
 - **Fail-Closed の 3 層物理分離**：読み取り専用ルート（`--ro-roots`）・隔離書き込みルート（`--rw-roots`）・保護ファイル（`--protected-files`）を物理分離。汎用シェル実行（`run_command` 等）と `delete_file` をサーバー・クライアント双方で撤去しています。
+- **100% 公式機能ベースの完全クリーン設計**：Web 版 Gemini の公式「カスタム MCP サーバー接続（Connect to MCP server）」と、人間による手動プロンプト投入・手動操作・手動承認を前提としています。ブラウザ UI の自動操作・自動クリック・認証回避は一切行わず、完了通知は公式 MCP ツール（`notify_task_done`）経由で安全に受け取ります。
 - **Windows / macOS / Linux ネイティブ常駐対応**：Node.js `>=22.12.0` の単一バンドル（`packages/client/dist/gemini-mcp.cjs`）と、各 OS 向け常駐スクリプト（タスクスケジューラ / `launchd` / `systemd --user`）を標準同梱しています。
 - **AI エージェント向け最短セットアップ**：[`docs/setup-prompt.md`](docs/setup-prompt.md) を手元の AI 開発エージェントへそのまま渡すだけで、OS 判定・ビルド・単体テスト・ゲートウェイ配備・常駐化・E2E 疎通＆拒否テストまで順を追って構築できます。
 
@@ -37,7 +38,7 @@
 | **危険ツールの撤去** | `run_command`・`start_background_command`・`reject_command`・`kill_command`・`delete_file` を Worker・クライアント双方から撤去（`MCP_TOOLS` 厳格ホワイトリスト駆動）。 |
 | **3 層物理分離** | `--ro-roots` / `--rw-roots`（未指定時は Fail-Closed）・`--protected-files` を導入。`lstat`/`readlink` によるダングリング symlink 脱出防止、NTFS ADS / 末尾ドット空白 / 予約デバイス名 / 大文字小文字を区別しない環境での `.git/HEAD` 小文字バイパス（`head`）遮断、`~/.gemini-mcp` 自己保護、秘密ファイル遮断、安全な `git_readonly`（`--no-ext-diff --no-textconv`）を実装。 |
 | **認証と設定の堅牢化** | Worker 側の固定フォールバック署名鍵を廃止し `SESSION_SECRET` を Fail-Closed 化。`wrangler.jsonc` をリポジトリルートへ一本化。部分設定マージ保持と `Gateway Pass` ログマスクを実装。 |
-| **運用・常駐・完了通知** | `notify_task_done` / `--webhook-url`（後方互換エイリアス `notify_orca_done` / `--orca-webhook-url`、リダイレクト SSRF 防止付き。外部連携例は [`examples/orca/README.md`](examples/orca/README.md) 参照）、PID ロック、Windows / Linux / macOS 常駐スクリプト（`scripts/daemon/`）、セットアッププロンプト（[`docs/setup-prompt.md`](docs/setup-prompt.md)）を同梱。 |
+| **運用・常駐・完了通知** | `notify_task_done` / `--webhook-url`（後方互換エイリアス `notify_orca_done` / `--orca-webhook-url`、リダイレクト SSRF 防止付き）、PID ロック、Windows / Linux / macOS 常駐スクリプト（`scripts/daemon/`）、セットアッププロンプト（[`docs/setup-prompt.md`](docs/setup-prompt.md)）を同梱。 |
 | **サポート対象クライアント** | 3 層物理分離を備えた **Node.js クライアント（`packages/client/dist/gemini-mcp.cjs`）のみ** を公式サポート。上流由来の Go クライアント（`packages/client-go`）は物理分離を持たないため非推奨・未保守であり、リリースバイナリの配布は行っていません。 |
 
 ## アーキテクチャ
@@ -198,6 +199,8 @@ node packages/client/dist/gemini-mcp.cjs init --url "https://your-gateway.exampl
 
 > **複数デバイス運用のヒント**：各 `/mcp/<deviceId>` は独立した OAuth Issuer（`/oauth/d/<deviceId>`）を公開しています。同一ドメイン配下の複数デバイスで OAuth トークンをホスト名単位でキャッシュするクライアント（Gemini Web / App 等）を利用する場合は、**WebUI 管理者パスワード**で **"Authorize all devices on this gateway"** にチェックを入れて認可すると、1 つの OAuth トークンで全デバイスへ接続できます（デバイス単位の `<DEVICE_GATEWAY_TOKEN>` は引き続きそのデバイスのみに隔離されます）。
 
+> **運用上の前提（完全ホワイト運用）**：本プロジェクトは Web 版 Gemini の公式カスタム MCP 接続機能のみを前提としており、プロンプト投入・送信・確認承認はすべて人間が手動で行う設計です。ブラウザ自動操作や UI 自動クリックに関するコードは同梱していません。完了通知は公式 MCP ツール `notify_task_done` からローカルのシグナルファイルおよび設定済み Webhook URL へ送信されます。
+
 ### Gemini CLI / ゲートウェイ対応クライアント
 
 カスタム HTTP ヘッダを送れるクライアントからは、Bearer または `X-Gateway-Token` で直接接続できます：
@@ -230,7 +233,6 @@ node packages/client/dist/gemini-mcp.cjs init --url "https://your-gateway.exampl
 ```text
 .github/workflows/   3 OS マトリクス CI（Linux/Windows/macOS）および Node.js バンドルリリース
 docs/                AI エージェント向けセットアッププロンプト（docs/setup-prompt.md）
-examples/orca/       外部 Orca 連携用ブラウザ自動投入サンプル＆クロス OS 単体テスト
 packages/
   shared/            共通 TypeScript プロトコル型および MCP ツールスキーマ
   worker/            ゲートウェイルータ、MCP Streamable HTTP、RelayHub & RegistryHub DO
@@ -253,7 +255,6 @@ npm ci
 npm run build
 npm run typecheck
 npm test -w @gemini-mcp/client
-node examples/orca/test-send-gemini-task.mjs
 ```
 
 ## ライセンス

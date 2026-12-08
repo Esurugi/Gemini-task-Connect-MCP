@@ -18,6 +18,7 @@
 ### At a Glance
 
 - **Fail-Closed 3-Layer Physical Isolation**: Physically separates read-only roots (`--ro-roots`), isolated writable roots (`--rw-roots`), and protected files (`--protected-files`), while removing arbitrary shell execution (`run_command`, etc.) and `delete_file` on both Worker and client.
+- **100% Official-Feature Clean Design**: Built exclusively around Gemini Web's official **Connect to MCP server** integration with manual prompt submission, manual interaction, and manual user approval. Contains no browser UI automation, auto-clicking, or auth-bypass scripts; completion notifications flow cleanly through the official `notify_task_done` MCP tool.
 - **Cross-Platform Native Daemons (Windows / macOS / Linux)**: Ships as a single Node.js `>=22.12.0` bundle (`packages/client/dist/gemini-mcp.cjs`) with ready-to-use native daemon scripts for Windows Task Scheduler, macOS `launchd`, and Linux `systemd --user`.
 - **Fastest Path to Setup (Agent-Ready Prompt)**: Pass [`docs/setup-prompt.md`](docs/setup-prompt.md) (in Japanese) directly to your local AI coding agent to walk through OS detection, builds, security tests, gateway deployment, OS-native daemonization, and E2E allow/deny verification step by step.
 
@@ -37,7 +38,7 @@ While the upstream project focuses on a Go client and general-purpose shell exec
 | **No Arbitrary Shell or Deletion** | Removed `run_command`, `start_background_command`, `reject_command`, `kill_command`, and `delete_file` on both the Worker MCP dispatcher (strictly derived from `MCP_TOOLS`) and the Node.js client. |
 | **3-Layer Physical Isolation** | Enforced `--ro-roots`, `--rw-roots` (both fail-closed when empty), and `--protected-files` with dangling-symlink-safe realpath resolution (`lstat`/`readlink`), NTFS ADS / trailing-dot / reserved-name / case-insensitive `.git/HEAD` (`head`) bypass guards, `~/.gemini-mcp` self-protection, secret-file blocking, and safe `git_readonly` (`--no-ext-diff --no-textconv`). |
 | **Hardened Auth & Config** | Removed hardcoded fallback signing secrets in the Worker (fail-closed `SESSION_SECRET`), unified deployment on a single root `wrangler.jsonc`, preserved partial config merges, and masked `Gateway Pass` in logs. |
-| **Daemons & Completion Signals** | Added `notify_task_done` / `--webhook-url` (with backward-compatible `notify_orca_done` / `--orca-webhook-url` aliases and `redirect: "error"` SSRF protection; see [`examples/orca/README.md`](examples/orca/README.md) for optional external coordinator integration), PID locking, cross-OS daemon scripts (`scripts/daemon/`), and [`docs/setup-prompt.md`](docs/setup-prompt.md). |
+| **Daemons & Completion Signals** | Added `notify_task_done` / `--webhook-url` (with backward-compatible `notify_orca_done` / `--orca-webhook-url` aliases and `redirect: "error"` SSRF protection), PID locking, cross-OS daemon scripts (`scripts/daemon/`), and [`docs/setup-prompt.md`](docs/setup-prompt.md). |
 | **Supported Client** | Only the **Node.js client (`packages/client/dist/gemini-mcp.cjs`)** is officially supported. The legacy upstream Go client (`packages/client-go`) is deprecated/unmaintained, lacks `--ro-roots` / `--rw-roots` isolation, and has no release binaries distributed. |
 
 ## Architecture
@@ -198,6 +199,8 @@ The gateway exposes OAuth 2.1 discovery (`/.well-known/oauth-protected-resource`
 
 > **Multi-device tip**: Each `/mcp/<deviceId>` endpoint advertises its own OAuth issuer (`/oauth/d/<deviceId>`). For clients that cache OAuth tokens per hostname (such as Gemini Web / App) across multiple devices on the same domain, authorize using your **WebUI admin password** (or active WebUI admin session) with **"Authorize all devices on this gateway"** checked so one OAuth token works across all devices (single-device `<DEVICE_GATEWAY_TOKEN>` passwords remain strictly isolated to that device).
 
+> **Clean Operating Assumption (Official Features Only)**: This project relies solely on Gemini Web's official custom MCP integration and assumes that prompt submission, sending, and consent/approval prompts are always performed manually by a human user. No browser automation or UI auto-clicking code is included; completion signals are delivered strictly via the official `notify_task_done` MCP tool to local signal files and an optional `--webhook-url`.
+
 ### Gemini CLI / Gateway Clients
 
 Clients that support custom HTTP headers can connect directly using static Bearer or gateway headers:
@@ -230,7 +233,6 @@ Clients that support custom HTTP headers can connect directly using static Beare
 ```text
 .github/workflows/   3-OS CI verification (Linux/Windows/macOS) and Node.js bundle release
 docs/                ready-to-use agent setup prompt (docs/setup-prompt.md)
-examples/orca/       optional browser-automation runner example and cross-OS unit tests
 packages/
   shared/            shared TypeScript protocol types and MCP tool schemas
   worker/            gateway router, MCP Streamable HTTP handler, RelayHub & RegistryHub DOs
@@ -253,7 +255,6 @@ npm ci
 npm run build
 npm run typecheck
 npm test -w @gemini-mcp/client
-node examples/orca/test-send-gemini-task.mjs
 ```
 
 ## License
