@@ -18,7 +18,7 @@
 ### At a Glance
 
 - **Fail-Closed 3-Layer Physical Isolation**: Physically separates read-only roots (`--ro-roots`), isolated writable roots (`--rw-roots`), and protected files (`--protected-files`), while removing arbitrary shell execution (`run_command`, etc.) and `delete_file` on both Worker and client.
-- **100% Official-Feature Clean Design**: Built exclusively around Gemini Web's official **Connect to MCP server** integration with manual prompt submission, manual interaction, and manual user approval. Contains no browser UI automation, auto-clicking, or auth-bypass scripts; completion notifications flow cleanly through the official `notify_task_done` MCP tool.
+- **Official Custom MCP Integration & Completion Signals**: Connects through Gemini Web's official **Connect to MCP server** feature with manual user interaction, and delivers task completion notifications via the `notify_task_done` MCP tool to local signal files or a configured `--webhook-url`.
 - **Cross-Platform Native Daemons (Windows / macOS / Linux)**: Ships as a single Node.js `>=22.12.0` bundle (`packages/client/dist/gemini-mcp.cjs`) with ready-to-use native daemon scripts for Windows Task Scheduler, macOS `launchd`, and Linux `systemd --user`.
 - **Fastest Path to Setup (Agent-Ready Prompt)**: Pass [`docs/setup-prompt.md`](docs/setup-prompt.md) (in Japanese) directly to your local AI coding agent to walk through OS detection, builds, security tests, gateway deployment, OS-native daemonization, and E2E allow/deny verification step by step.
 
@@ -198,8 +198,6 @@ The gateway exposes OAuth 2.1 discovery (`/.well-known/oauth-protected-resource`
 4. Click **Next** and approve access on the gateway authorization page using your device password (`<DEVICE_GATEWAY_TOKEN>`) or WebUI admin password.
 
 > **Multi-device tip**: Each `/mcp/<deviceId>` endpoint advertises its own OAuth issuer (`/oauth/d/<deviceId>`). For clients that cache OAuth tokens per hostname (such as Gemini Web / App) across multiple devices on the same domain, authorize using your **WebUI admin password** (or active WebUI admin session) with **"Authorize all devices on this gateway"** checked so one OAuth token works across all devices (single-device `<DEVICE_GATEWAY_TOKEN>` passwords remain strictly isolated to that device).
-
-> **Clean Operating Assumption (Official Features Only)**: This project relies solely on Gemini Web's official custom MCP integration and assumes that prompt submission, sending, and consent/approval prompts are always performed manually by a human user. No browser automation or UI auto-clicking code is included; completion signals are delivered strictly via the official `notify_task_done` MCP tool to local signal files and an optional `--webhook-url`.
 
 ### Gemini CLI / Gateway Clients
 

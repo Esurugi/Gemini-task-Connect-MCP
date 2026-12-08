@@ -18,7 +18,7 @@
 ### 30 秒でわかる特徴
 
 - **Fail-Closed の 3 層物理分離**：読み取り専用ルート（`--ro-roots`）・隔離書き込みルート（`--rw-roots`）・保護ファイル（`--protected-files`）を物理分離。汎用シェル実行（`run_command` 等）と `delete_file` をサーバー・クライアント双方で撤去しています。
-- **100% 公式機能ベースの完全クリーン設計**：Web 版 Gemini の公式「カスタム MCP サーバー接続（Connect to MCP server）」と、人間による手動プロンプト投入・手動操作・手動承認を前提としています。ブラウザ UI の自動操作・自動クリック・認証回避は一切行わず、完了通知は公式 MCP ツール（`notify_task_done`）経由で安全に受け取ります。
+- **公式カスタム MCP 接続＆非同期完了通知**：Web 版 Gemini の公式「カスタム MCP サーバー接続（Connect to MCP server）」経由で安全にローカル操作を行い、完了通知は MCP ツール（`notify_task_done`）からローカルシグナルファイルおよび設定済み `--webhook-url` へ届けます。
 - **Windows / macOS / Linux ネイティブ常駐対応**：Node.js `>=22.12.0` の単一バンドル（`packages/client/dist/gemini-mcp.cjs`）と、各 OS 向け常駐スクリプト（タスクスケジューラ / `launchd` / `systemd --user`）を標準同梱しています。
 - **AI エージェント向け最短セットアップ**：[`docs/setup-prompt.md`](docs/setup-prompt.md) を手元の AI 開発エージェントへそのまま渡すだけで、OS 判定・ビルド・単体テスト・ゲートウェイ配備・常駐化・E2E 疎通＆拒否テストまで順を追って構築できます。
 
@@ -198,8 +198,6 @@ node packages/client/dist/gemini-mcp.cjs init --url "https://your-gateway.exampl
 4. **Next** を押し、認可画面でデバイスパスクード（`<DEVICE_GATEWAY_TOKEN>`）または WebUI 管理者パスワードを入力して承認する。
 
 > **複数デバイス運用のヒント**：各 `/mcp/<deviceId>` は独立した OAuth Issuer（`/oauth/d/<deviceId>`）を公開しています。同一ドメイン配下の複数デバイスで OAuth トークンをホスト名単位でキャッシュするクライアント（Gemini Web / App 等）を利用する場合は、**WebUI 管理者パスワード**で **"Authorize all devices on this gateway"** にチェックを入れて認可すると、1 つの OAuth トークンで全デバイスへ接続できます（デバイス単位の `<DEVICE_GATEWAY_TOKEN>` は引き続きそのデバイスのみに隔離されます）。
-
-> **運用上の前提（完全ホワイト運用）**：本プロジェクトは Web 版 Gemini の公式カスタム MCP 接続機能のみを前提としており、プロンプト投入・送信・確認承認はすべて人間が手動で行う設計です。ブラウザ自動操作や UI 自動クリックに関するコードは同梱していません。完了通知は公式 MCP ツール `notify_task_done` からローカルのシグナルファイルおよび設定済み Webhook URL へ送信されます。
 
 ### Gemini CLI / ゲートウェイ対応クライアント
 
