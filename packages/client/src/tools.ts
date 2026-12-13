@@ -561,6 +561,7 @@ function globToRegex(pattern: string): RegExp {
 
 type ActiveLeases = ReturnType<typeof loadActiveLeases>;
 type ReadGuard = {
+  generation: () => number;
   shouldYield: () => boolean;
   yieldAndRefresh: () => Promise<void>;
   refresh: () => void;
@@ -575,6 +576,7 @@ function createReadGuard(
   policy: SecurityPolicy
 ): ReadGuard {
   let activeLeases = access;
+  let generation = 0;
   let entries = 0;
   let startedAt = performance.now();
   const allows = (absolutePath: string): boolean =>
@@ -585,10 +587,12 @@ function createReadGuard(
       throw new Error("Access denied: the search root changed during traversal.");
     }
     activeLeases = latest;
+    generation++;
     entries = 0;
     startedAt = performance.now();
   };
   return {
+    generation: () => generation,
     allows,
     shouldYield: () => ++entries > IO_SLICE_ENTRIES || performance.now() - startedAt >= IO_SLICE_MS,
     refresh,
@@ -616,12 +620,59 @@ function liveRegularFile(file: string): fs.Stats | undefined {
 async function readKnownFile(file: string, stat: fs.Stats): Promise<Buffer> {
   if (!stat.isFile()) throw new Error("Read target is not a regular file.");
   if (stat.size <= ASYNC_READ_THRESHOLD) return fs.readFileSync(file);
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {
     if (!fs.fstatSync(fd).isFile()) throw new Error("Read target is not a regular file.");
     return await readFromFd(fd);
   } finally {
     fs.closeSync(fd);
+  }
+}
+
+// Keep the grep size ceiling even if a file grows after lstat. Read from the
+// checked descriptor and keep at most one large read pending per search.
+function readGrepFile(file: string, expected: fs.Stats): Buffer | Promise<Buffer> {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+  let closeHere = true;
+  try {
+    const current = fs.fstatSync(fd);
+    if (!current.isFile() || current.dev !== expected.dev || current.ino !== expected.ino ||
+        current.size > MAX_READ_BYTES) {
+      throw new Error("Search file is no longer the expected regular file within the size limit.");
+    }
+    const buffer = Buffer.allocUnsafe(current.size + 1);
+    if (current.size <= ASYNC_READ_THRESHOLD) {
+      let length = 0;
+      while (length < buffer.length) {
+        const count = fs.readSync(fd, buffer, length, buffer.length - length, length);
+        if (!count) break;
+        length += count;
+      }
+      if (length > current.size) throw new Error("Search file grew while reading.");
+      return buffer.subarray(0, length);
+    }
+    closeHere = false;
+    return (async () => {
+      try {
+        let length = 0;
+        while (length < buffer.length) {
+          const count = await new Promise<number>((resolve, reject) => {
+            fs.read(fd, buffer, length, buffer.length - length, length, (err, bytesRead) => {
+              if (err) reject(err);
+              else resolve(bytesRead);
+            });
+          });
+          if (!count) break;
+          length += count;
+        }
+        if (length > current.size) throw new Error("Search file grew while reading.");
+        return buffer.subarray(0, length);
+      } finally {
+        fs.closeSync(fd);
+      }
+    })();
+  } finally {
+    if (closeHere) fs.closeSync(fd);
   }
 }
 
@@ -639,7 +690,7 @@ function assertUnchangedFile(file: string, original: fs.Stats | undefined): void
 async function walkFiles(
   rootDir: string,
   guard: ReadGuard,
-  callback: (absPath: string, relPath: string, stat: fs.Stats) => boolean
+  callback: (absPath: string, relPath: string, stat: fs.Stats) => boolean | Promise<boolean>
 ): Promise<void> {
   const stack: Array<{ abs: string; rel: string }> = [{ abs: rootDir, rel: "" }];
   while (stack.length > 0) {
@@ -666,7 +717,15 @@ async function walkFiles(
         stack.push({ abs: nextAbs, rel: nextRel });
       } else if (entry.isFile()) {
         const stat = liveRegularFile(nextAbs);
-        if (stat && !callback(nextAbs, nextRel, stat)) return;
+        if (!stat) continue;
+        const keepGoing = callback(nextAbs, nextRel, stat);
+        if (typeof keepGoing === "boolean") {
+          if (!keepGoing) return;
+        } else {
+          const generation = guard.generation();
+          if (!(await keepGoing)) return;
+          if (guard.generation() !== generation && !guard.allowsDirectory(current.abs)) break;
+        }
       }
     }
   }
@@ -1116,41 +1175,71 @@ export async function handleToolRequest(
 
       const matcher = isRegex ? new RegExp(query, caseSensitive ? "" : "i") : null;
       const needleLower = caseSensitive ? query : query.toLowerCase();
+      // An ASCII literal absent from UTF-8 bytes cannot occur in any decoded
+      // line, even when the file contains malformed UTF-8. Use this only to
+      // reject misses; existing line matching still determines all results.
+      const asciiNeedle = !isRegex && caseSensitive && /^[\x00-\x7f]+$/.test(query)
+        ? Buffer.from(query, "ascii")
+        : undefined;
       const matches: Array<{ file: string; line: number; text: string }> = [];
 
-      const scanFile = (filePath: string, stat: fs.Stats): boolean => {
-        if (isSecretFile(filePath, policy)) return true;
-        if (stat.size > MAX_READ_BYTES) {
-          return true;
-        }
-        let buf: Buffer;
+      const stillVisible = (file: string): boolean => {
         try {
-          buf = fs.readFileSync(filePath);
+          return guard.allows(file) && path.relative(file, resolveRealPathSafe(file, policy.homeDir)) === "";
+        } catch {
+          return false;
+        }
+      };
+
+      const scanFile = async (filePath: string, stat: fs.Stats): Promise<boolean> => {
+        if (isSecretFile(filePath, policy) || stat.size > MAX_READ_BYTES) return true;
+        let read: Buffer | Promise<Buffer>;
+        try {
+          read = readGrepFile(filePath, stat);
         } catch {
           return true;
         }
-        if (buf.includes(0)) {
-          return true;
+        let buf: Buffer;
+        if (Buffer.isBuffer(read)) {
+          buf = read;
+        } else {
+          try {
+            buf = await read;
+          } catch {
+            // Other requests could have revoked scope even when this read failed.
+            guard.refresh();
+            return true;
+          }
+          guard.refresh();
+          if (!stillVisible(filePath)) return true;
         }
-        const lines = buf.toString("utf8").split("\n");
+        if (asciiNeedle && !buf.includes(asciiNeedle)) return true;
+        if (buf.includes(0)) return true;
+        const text = buf.toString("utf8");
+        if (!asciiNeedle && !isRegex && caseSensitive && !text.includes(query)) return true;
+        const lines = text.split("\n");
+        const fileMatches: typeof matches = [];
         for (let i = 0; i < lines.length; i++) {
+          if (i > 0 && i % 128 === 0 && guard.shouldYield()) {
+            await guard.yieldAndRefresh();
+            if (!stillVisible(filePath)) return true;
+          }
           const lineText = lines[i]!;
           const hit = matcher
             ? matcher.test(lineText)
             : (caseSensitive ? lineText : lineText.toLowerCase()).includes(needleLower);
           if (hit) {
-            matches.push({ file: filePath, line: i + 1, text: lineText.slice(0, 300) });
-            if (matches.length >= maxResults) {
-              return false;
-            }
+            fileMatches.push({ file: filePath, line: i + 1, text: lineText.slice(0, 300) });
+            if (matches.length + fileMatches.length >= maxResults) break;
           }
         }
-        return true;
+        matches.push(...fileMatches);
+        return matches.length < maxResults;
       };
 
       const rootStat = fs.statSync(target.resolvedPath);
       if (rootStat.isFile()) {
-        scanFile(target.resolvedPath, rootStat);
+        await scanFile(target.resolvedPath, rootStat);
       } else {
         await walkFiles(target.resolvedPath, guard, (absPath, _relPath, stat) => scanFile(absPath, stat));
       }
@@ -1159,7 +1248,7 @@ export async function handleToolRequest(
       const visible = matches.filter(({ file }) => {
         const cached = visibility.get(file);
         if (cached !== undefined) return cached;
-        const allowed = guard.allows(file) && guard.allows(resolveRealPathSafe(file, policy.homeDir));
+        const allowed = stillVisible(file);
         visibility.set(file, allowed);
         return allowed;
       });
